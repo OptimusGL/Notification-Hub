@@ -1,0 +1,115 @@
+# 🔔 Notification Hub - Proof of Concept (PoC)
+
+Este proyecto consiste en un **Hub de Notificaciones** centralizado y altamente extensible, diseñado bajo los principios de **Arquitectura Hexagonal (Ports & Adapters)** y **Código Limpio (Clean Code)** utilizando **Java 21** y **Spring Boot 3.4.2**.
+
+La solución expone un endpoint único capaz de recibir alertas y rutearlas dinámicamente hacia múltiples canales de comunicación (Slack, Email, SMS) de forma totalmente desacoplada.
+
+---
+
+## 🏗️ Arquitectura de la Solución
+
+El proyecto implementa **Arquitectura Hexagonal** para asegurar el desacoplamiento total entre las reglas de negocio y los detalles de infraestructura:
+
+- **Dominio (`domain`)**: Contiene el modelo puro de datos (`NotificationEvent`) y las interfaces de los puertos (`NotifierPort`). No tiene dependencias de ningún framework.
+- **Aplicación (`application`)**: Orquesta la lógica del negocio. El `NotificationDispatcher` actúa como el caso de uso principal, recolectando dinámicamente todos los adaptadores disponibles a través de inversión de dependencias.
+- **Infraestructura (`infrastructure / interfaces`)**: Contiene los adaptadores tecnológicos.
+  - *Adaptadores de Entrada (Primary)*: Controlador REST que expone el API pública.
+  - *Adaptadores de Salida (Secondary)*: Implementaciones reales/simuladas para el envío por `Email`, `Slack` y `Sms`.
+
+### Desacoplamiento y Extensibilidad (Principio Abierto/Cerrado)
+Añadir un nuevo canal en el futuro (ej. **Telegram** o **WhatsApp**) **no requiere reescribir ni modificar la lógica de ruteo del Core ni del Controlador**. Solo basta con crear una nueva clase en la capa de infraestructura que implemente la interfaz `NotifierPort` y se anote con `@Component`. Spring la inyectará automáticamente en el registro en tiempo de ejecución.
+
+---
+
+## 🛠️ Requisitos Previos
+
+Solo necesitas tener instalado:
+- [Docker](https://docker.com)
+- [Docker Compose](https://docker.com)
+
+*(No requieres instalar Java, Maven ni Bases de Datos en tu máquina local, todo se ejecuta en contenedores aislados)*.
+
+---
+
+## 🚀 Instrucciones de Ejecución (Docker)
+
+Para compilar la aplicación, ejecutar las pruebas automatizadas y levantar el servicio en un contenedor limpio, abre tu terminal en la raíz del proyecto y ejecuta:
+
+```bash
+docker compose up --build -d
+```
+
+Este comando realizará una construcción en múltiples etapas (*Multi-stage build*), exponiendo el Hub de Notificaciones en el puerto **`8080`**.
+
+Para verificar que el contenedor esté corriendo correctamente:
+```bash
+docker ps
+```
+
+Para apagar el servicio:
+```bash
+docker compose down
+```
+
+---
+
+## 🧪 Pruebas Unitarias y de Integración
+
+La suite de pruebas valida tanto el ruteo del dominio como el comportamiento del contrato HTTP de forma totalmente independiente:
+
+Si deseas correr las pruebas localmente con Maven:
+```bash
+mvn clean test
+```
+
+### Cobertura Incluida:
+1. **`NotificationDispatcherTest`**: Prueba unitaria pura que valida la lógica de ruteo del dominio, asegurando que los mensajes lleguen a los canales correctos e ignore los canales desconocidos sin romperse.
+2. **`NotificationControllerIntegrationTest`**: Prueba de integración que valida el contrato del endpoint REST (`/v1/notifications/dispatch`) y la correcta recepción de payloads JSON utilizando `MockMvc`.
+
+---
+
+## 📮 Guía de Pruebas del API (Endpoint Único)
+
+El sistema expone un endpoint operativo único:
+- **URL:** `POST http://localhost:8080/v1/notifications/dispatch`
+- **Content-Type:** `application/json`
+
+### Ejemplo de Petición (Payload)
+Puedes ejecutar la siguiente petición utilizando **cURL** desde tu terminal o importarla en herramientas como **Postman / Insomnia**:
+
+```bash
+curl -X POST http://localhost:8080/v1/notifications/dispatch \
+     -H "Content-Type: application/json" \
+     -d '{
+       "eventType": "USER_WELCOME",
+       "channels": ["slack", "email", "sms"],
+       "payload": {
+         "user_id": "12345",
+         "email": "dev@example.com",
+         "message": "¡Bienvenido a la plataforma de notificaciones!"
+       }
+     }'
+```
+
+### Respuesta Esperada (HTTP 200 OK)
+```json
+{
+  "status": "success",
+  "dispatched_to": [
+    "slack",
+    "email",
+    "sms"
+  ]
+}
+```
+
+### Verificación de Logs (Simulación)
+Puedes visualizar cómo los adaptadores de salida procesan e imprimen las notificaciones simuladas ejecutando:
+```bash
+docker logs notification_hub_poc
+```
+```text
+Slack -> ¡Bienvenido a la plataforma de notificaciones!
+Email enviado a: dev@example.com con mensaje: ¡Bienvenido a la plataforma de notificaciones!
+SMS enviado al usuario: 12345 con mensaje: ¡Bienvenido a la plataforma de notificaciones!
+```
